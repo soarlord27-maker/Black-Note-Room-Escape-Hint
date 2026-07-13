@@ -143,6 +143,9 @@
     .btn-start:disabled { opacity: 0.4; cursor: not-allowed; background: transparent; color: var(--gold); box-shadow: none; }
     .start-desc { margin-top: 12px; font-size: 0.72rem; color: var(--muted); letter-spacing: 2px; }
 
+    /* 운영진 안내 힌트 링크 */
+    .admin-notice { margin-top: 15px; font-size: 0.65rem; color: #333; letter-spacing: 1px; text-align: center; }
+
     /* 푸터 */
     footer { text-align: center; padding: 32px 0 0; font-size: 0.7rem; color: #444; letter-spacing: 2px; border-top: 1px solid var(--border); margin-top: 40px; }
 
@@ -224,6 +227,7 @@
   <div class="start-section">
     <button class="btn-start" id="startBtn" onclick="startGame()">START</button>
     <div class="start-desc" id="startDesc">버튼을 누르면 15분 카운트다운이 시작됩니다</div>
+    <div class="admin-notice">[운영진 팁] 키보드 'M'을 누르면 실시간 모니터링 창이 별도로 열립니다.</div>
   </div>
 
   <footer>© BLACK NOTE TEAM · ESCAPE ROOM</footer>
@@ -234,7 +238,7 @@
     1: { hint1: "A부터 Z까지 총 26개이다. A는 1에 해당하고 C는 3에 해당하고 Z는 26에 해당한다.", hint2: "각 알파벳에 해당하는 숫자를 모두 더하면 값이 나온다.", answer: "132" },
     2: { hint1: "DNA의 염기들은 상보적으로 결합한다. DNA의 염기는 A, T, C, G가 있다.", hint2: "A는 T와 C는 G와 상보적으로 결합한다.", answer: null },
     3: { hint1: "거울에 비춰보면 알파벳이 보일 것이다. 알파벳이 좌우 대칭 포개진 형태로 나온다.", hint2: "종이를 접으면 마지막 알파벳이 보일 것이다.", answer: "SUARE" },
-    4: { hint1: "맨 앞자리만 읽으면 단어가 완성된다. 그 단어는 각 지구 시스템의 상호작용을 나타낸다.", hint2: "파도: 기권-수권 / 광합성: 생물권-기권 / 풍화침식: 기권-지권 / 오로라: 기권-외권 / 유성: 기권-외권", answer: "위, 오른쪽, 왼쪽, 아래, 아래" },
+    4: { hint1: "맨 앞자리만 읽으면 단어가 완성된다. 그 단어는 각 지구 시스템의 상호작용을 나타낸다.[cite: 4]", hint2: "파도: 기권-수권 / 광합성: 생물권-기권 / 풍화침식: 기권-지권 / 오로라: 기권-외권 / 유성: 기권-외권[cite: 4]", answer: "위, 오른쪽, 왼쪽, 아래, 아래" },
     5: { hint1: "편지에서 글자 크기가 다른 것이 있을 것이다.", hint2: "글자 크기 다른 것을 연결해보면 네 자리 숫자가 나온다.", answer: "4950" },
     6: { hint1: "자외선을 비춰보면 보일 것이다.", hint2: "사랑하는 나의 딸의 생일 8자리를 구하시오.", answer: "20100627" },
     7: { hint1: "사진을 쭉 연결해보면 디지털 숫자 3개가 보인다.", hint2: null, answer: null },
@@ -261,77 +265,119 @@
   const openedHint2Set  = new Set();
   const openedAnswerSet = new Set();
 
-  /* ── 사운드 엔진 (Web Audio API) ── */
-  let audioCtx = null;
-  
-  // 브라우저 락 우회를 위해 START 클릭 시 안전하게 호출되는 이니셜라이저
-  function initAudio() {
-    if (!audioCtx) {
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  /* ── 운영진 실시간 미러링 모니터 윈도우 변수 ── */
+  let adminWindow = null;
+
+  // 'M' 키나 꼼수를 통해 운영자 창 띄우기
+  window.addEventListener('keydown', function(e) {
+    if (e.key === 'm' || e.key === 'M') {
+      openAdminMonitor();
     }
-    if (audioCtx.state === 'suspended') {
-      audioCtx.resume();
+  });
+
+  function openAdminMonitor() {
+    if (adminWindow && !adminWindow.closed) {
+      adminWindow.focus();
+      return;
+    }
+    // 작은 새 창을 띄우고 기본 스타일 적용
+    adminWindow = window.open("", "blacknote_admin", "width=400,height=300,top=100,left=100");
+    adminWindow.document.write(`
+      <html>
+      <head>
+        <title>[운영자용] 실시간 모니터링</title>
+        <style>
+          body { background: #111; color: #00ff66; font-family: monospace; padding: 20px; text-align: center; }
+          .title { color: #888; font-size: 14px; margin-bottom: 20px; letter-spacing: 1px; }
+          .time { font-size: 48px; font-weight: bold; margin-bottom: 20px; font-family: sans-serif; }
+          .stats { text-align: left; background: #222; padding: 15px; border-radius: 5px; font-size: 13px; line-height: 1.8; color: #ccc;}
+          .highlight { color: #ff3333; }
+        </style>
+      </head>
+      <body>
+        <div class="title">♣ BLACK NOTE 운영진 모니터</div>
+        <div class="time" id="a_time">15:00</div>
+        <div class="stats">
+          <div>▶ 게임 상태: <span id="a_status" style="color:#ffe600;">대기 중</span></div>
+          <div>▶ 💡 힌트 사용 횟수: <span id="a_hint">0</span>회</div>
+          <div>▶ 🔓 해답 사용 횟수: <span id="a_answer">0</span>회</div>
+        </div>
+      </body>
+      </html>
+    `);
+    updateAdminMonitor("STATUS_UPDATE");
+  }
+
+  function updateAdminMonitor(logMessage = "") {
+    // 1. 개발자 도구 콘솔 모니터링 출력
+    const timeStr = getTimeString();
+    console.clear();
+    console.log(`%c[BLACK NOTE 운영 툴] 현재 시간: ${timeStr}`, "color: #ffe600; font-size: 16px; font-weight: bold;");
+    console.log(`* 힌트 사용량: ${hintUsedCount}회 | 해답 사용량: ${answerUsedCount}회`);
+    if(logMessage) console.log(`* 최근 로그: %c${logMessage}`, "color: #ff4444;");
+
+    // 2. 팝업 창 동기화 업데이트
+    if (adminWindow && !adminWindow.closed) {
+      const tEl = adminWindow.document.getElementById('a_time');
+      const sEl = adminWindow.document.getElementById('a_status');
+      const hEl = adminWindow.document.getElementById('a_hint');
+      const aEl = adminWindow.document.getElementById('a_answer');
+
+      if(tEl) tEl.textContent = timeStr;
+      if(sEl) {
+        if(!gameStarted) sEl.textContent = "대기 중";
+        else if(isOvertime) {
+          sEl.textContent = "⚠️ 시간 초과 (오버타임!)";
+          sEl.style.color = "#ff2222";
+          tEl.style.color = "#ff2222";
+        } else {
+          sEl.textContent = "진행 중";
+          sEl.style.color = "#00ff66";
+        }
+      }
+      if(hEl) hEl.textContent = hintUsedCount;
+      if(aEl) aEl.textContent = answerUsedCount;
     }
   }
 
-  function playBeep(count, frequency = 880) {
-    if (!audioCtx) return; // 미호출 대비 예외안전조치
-    
-    let current = 0;
-    function trigger() {
-      if (current >= count) return;
-      
-      let osc = audioCtx.createOscillator();
-      let gain = audioCtx.createGain();
-      
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(frequency, audioCtx.currentTime);
-      
-      gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
-      
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.15);
-      
-      current++;
-      setTimeout(trigger, 250);
+  function getTimeString() {
+    if (!isOvertime) {
+      const m = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
+      const s = String(totalSeconds % 60).padStart(2, '0');
+      return m + ':' + s;
+    } else {
+      const m = String(Math.floor(overtimeSeconds / 60)).padStart(2, '0');
+      const s = String(totalSeconds % 60).padStart(2, '0');
+      return '+' + m + ':' + s;
     }
-    trigger();
   }
 
-  /* ── 실시간 시간 검사 룰 (패널티 스킵 연동형) ── */
+  /* ── 실시간 시간 검사 룰 (소리 대신 상태로그 대체 가능) ── */
   function checkTimeTriggers() {
     if (isOvertime) return;
 
-    // 12분 남음 (720초 이하) -> 도 (523.25Hz) 1번
     if (totalSeconds <= 720 && !played12m) {
       played12m = true;
-      playBeep(1, 523.25);
-      showToast("⏰ 12분 남았습니다! (1번 비프음)");
+      showToast("⏰ 12분 남았습니다!");
+      updateAdminMonitor("시스템: 12분 경계 돌파");
     }
-    // 6분 남음 (360초 이하) -> 미 (659.25Hz) 2번
     if (totalSeconds <= 360 && !played6m) {
       played6m = true;
-      playBeep(2, 659.25);
-      showToast("⏰ 6분 남았습니다! (2번 비프음)");
+      showToast("⏰ 6분 남았습니다!");
+      updateAdminMonitor("시스템: 6분 경계 돌파");
     }
-    // 3분 남음 (180초 이하) -> 솔 (783.99Hz) 3번
     if (totalSeconds <= 180 && !played3m) {
       played3m = true;
-      playBeep(3, 783.99);
-      showToast("🚨 시간 임박! 3분 남았습니다! (3번 비프음)");
+      showToast("🚨 시간 임박! 3분 남았습니다!");
+      updateAdminMonitor("시스템: 3분 경계 돌파 (위험)");
     }
-    // 종료 (0초 이하) -> 높은 도 (1046.50Hz) 4번 웅장하고 높은 알림
     if (totalSeconds <= 0 && !playedEnd) {
       totalSeconds = 0;
       isOvertime = true;
       playedEnd = true;
       document.getElementById('timerDisplay').classList.add('overtime');
-      playBeep(4, 1046.50);
-      showToast("💥 시간 종료! 오버타임이 시작됩니다! (4번 비프음)");
+      showToast("💥 시간 종료! 오버타임이 시작됩니다!");
+      updateAdminMonitor("시스템: 제한 시간 종료!");
     }
   }
 
@@ -340,14 +386,12 @@
     if (gameStarted) return;
     gameStarted = true;
     
-    // 유저 클릭 컨텍스트 내에서 오디오 락 강제 해제
-    initAudio();
-
     document.getElementById('startBtn').disabled    = true;
     document.getElementById('startBtn').textContent = 'RUNNING';
     document.getElementById('startDesc').textContent = '방탈출 진행 중 · 화이팅!';
     document.getElementById('timerDisplay').classList.remove('idle');
     timerInterval = setInterval(tickTimer, 1000);
+    updateAdminMonitor("게임 시작됨");
   }
 
   function tickTimer() {
@@ -358,32 +402,25 @@
       overtimeSeconds++;
     }
     renderTimer();
+    updateAdminMonitor(); // 1초마다 운영자 화면 갱신
   }
 
   function renderTimer() {
     const el = document.getElementById('timerDisplay');
-    if (!isOvertime) {
-      const m = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
-      const s = String(totalSeconds % 60).padStart(2, '0');
-      el.textContent = m + ':' + s;
-    } else {
-      const m = String(Math.floor(overtimeSeconds / 60)).padStart(2, '0');
-      const s = String(overtimeSeconds % 60).padStart(2, '0');
-      el.textContent = '+' + m + ':' + s;
-    }
+    el.textContent = getTimeString();
   }
 
   function deductTime(sec, label) {
     if (!gameStarted) return;
     if (!isOvertime) {
       totalSeconds = Math.max(0, totalSeconds - sec);
-      // 시간을 깎은 직후 트리거 조건을 즉각 검사하여 패널티 스킵 대응
       checkTimeTriggers();
     } else {
       overtimeSeconds += sec;
     }
     renderTimer();
     showToast(label);
+    updateAdminMonitor(`시간 차감 발생: ${label}`);
   }
 
   /* ── 토스트 ── */
@@ -438,7 +475,7 @@
       openedHint1Set.add(val);
       hintUsedCount++;
       updateCounters();
-      deductTime(30, '💡 힌트 1 공개 · −30초');
+      deductTime(30, `💡 ${val}번 힌트 1 공개 · −30초`);
     }
 
     const h2 = document.getElementById('hint2Card');
@@ -492,7 +529,7 @@
     openedHint2Set.add(currentProblem);
     hintUsedCount++;
     updateCounters();
-    deductTime(30, '💡 힌트 2 공개 · −30초');
+    deductTime(30, `💡 ${currentProblem}번 힌트 2 공개 · −30초`);
     
     const card = document.getElementById('hint2Card');
     card.classList.remove('locked');
@@ -508,7 +545,7 @@
     openedAnswerSet.add(currentProblem);
     answerUsedCount++;
     updateCounters();
-    deductTime(240, '🚨 해답 공개 · −4분');
+    deductTime(240, `🚨 ${currentProblem}번 해답 공개 · −4분`);
     
     const card = document.getElementById('answerCard');
     card.onclick      = null;
