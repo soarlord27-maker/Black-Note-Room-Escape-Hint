@@ -241,7 +241,7 @@
     8: { hint1: "열을 가하라.", hint2: null, answer: null }
   };
 
-  let totalSeconds    = 900;
+  let totalSeconds    = 900; // 15분 = 900초
   let overtimeSeconds = 0;
   let timerInterval   = null;
   let gameStarted     = false;
@@ -249,14 +249,60 @@
   let hintUsedCount   = 0;
   let answerUsedCount = 0;
   let currentProblem  = null;
-  let hint1Unlocked   = false;
-  let hint2Unlocked   = false;
-  let answerUnlocked  = false;
+
+  // 알림 중복 실행 방지를 위한 플래그 (시간 감소 패널티 등으로 순간 건너뜀 방지 포함)
+  let played12m = false;
+  let played6m  = false;
+  let played3m  = false;
+  let playedEnd = false;
+
+  // 중복 시간 차감 방지를 위한 히스토리 셋
+  const openedHint1Set  = new Set();
+  const openedHint2Set  = new Set();
+  const openedAnswerSet = new Set();
+
+  /* ── 오디오 시스템 (Web Audio API 내장 엔진) ── */
+  let audioCtx = null;
+  function playBeep(count) {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    let current = 0;
+    function trigger() {
+      if (current >= count) return;
+      
+      let osc = audioCtx.createOscillator();
+      let gain = audioCtx.createGain();
+      
+      osc.type = 'sine';
+      // 종료음(4번)은 경고 느낌을 위해 조금 더 낮고 묵직한 주파수(580Hz), 나머지는 880Hz 고음
+      osc.frequency.setValueAtTime(count === 4 ? 580 : 880, audioCtx.currentTime);
+      
+      gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
+      
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.15);
+      
+      current++;
+      setTimeout(trigger, 250); // 0.25초 간격으로 연속 비프음 출력
+    }
+    trigger();
+  }
 
   /* ── 타이머 ── */
   function startGame() {
     if (gameStarted) return;
     gameStarted = true;
+    
+    // 첫 클릭 시 오디오 컨텍스트 활성화 브라우저 락 해제
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+
     document.getElementById('startBtn').disabled    = true;
     document.getElementById('startBtn').textContent = 'RUNNING';
     document.getElementById('startDesc').textContent = '방탈출 진행 중 · 화이팅!';
@@ -267,10 +313,34 @@
   function tickTimer() {
     if (!isOvertime) {
       totalSeconds--;
+      
+      // 시간 구간별 알림 조건 검사 (패널티 실시간 깎임 대응 처리)
+      if (totalSeconds <= 720 && !played12m) { // 12분 남음 (720초)
+        played12m = true;
+        playBeep(1);
+        showToast("⏰ 12분 남았습니다! (1번 비프음)");
+      }
+      if (totalSeconds <= 360 && !played6m) {  // 6분 남음 (360초)
+        played6m = true;
+        playBeep(2);
+        showToast("⏰ 6분 남았습니다! (2번 비프음)");
+      }
+      if (totalSeconds <= 180 && !played3m) {  // 3분 남음 (180초)
+        played3m = true;
+        playBeep(3);
+        showToast("🚨 시간 임박! 3분 남았습니다! (3번 비프음)");
+      }
+
       if (totalSeconds <= 0) {
         totalSeconds = 0;
         isOvertime   = true;
         document.getElementById('timerDisplay').classList.add('overtime');
+        
+        if (!playedEnd) {
+          playedEnd = true;
+          playBeep(4);
+          showToast("💥 시간 종료! 오버타임이 시작됩니다! (4번 비프음)");
+        }
       }
     } else {
       overtimeSeconds++;
@@ -295,9 +365,15 @@
     if (!gameStarted) return;
     if (!isOvertime) {
       totalSeconds = Math.max(0, totalSeconds - sec);
+      // 차감으로 인해 0초가 되었을 때의 처리 순서 보장
       if (totalSeconds === 0) {
         isOvertime = true;
         document.getElementById('timerDisplay').classList.add('overtime');
+        if (!playedEnd) {
+          playedEnd = true;
+          playBeep(4);
+          label += " & 💥 시간 종료!";
+        }
       }
     } else {
       overtimeSeconds += sec;
@@ -313,7 +389,7 @@
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
   }
 
   /* ── 카운터 ── */
@@ -326,6 +402,12 @@
 
   /* ── 검색 ── */
   function searchHint() {
+    // START 안 눌렀으면 검색 불가 차단
+    if (!gameStarted) {
+      showToast("⚠ 먼저 START 버튼을 눌러 게임을 시작해 주세요!");
+      return;
+    }
+
     const val       = parseInt(document.getElementById('problemInput').value);
     const hintSec   = document.getElementById('hintSection');
     const errorCard = document.getElementById('errorCard');
@@ -334,7 +416,6 @@
     hintSec.classList.remove('visible');
     errorCard.classList.remove('visible');
     resetBtn.classList.remove('visible');
-    hint1Unlocked = hint2Unlocked = answerUnlocked = false;
     currentProblem = null;
 
     if (!val || !HINTS[val]) {
@@ -350,37 +431,56 @@
     document.getElementById('hint2Text').textContent  = d.hint2  || '';
     document.getElementById('answerText').textContent = d.answer || '';
 
-    /* 힌트1 자동 공개 */
-    hint1Unlocked = true;
-    hintUsedCount++;
-    updateCounters();
-    deductTime(30, '💡 힌트 1 공개 · −30초');
+    /* 힌트1 시스템: 첫 검색일 때만 패널티 부여 */
+    if (!openedHint1Set.has(val)) {
+      openedHint1Set.add(val);
+      hintUsedCount++;
+      updateCounters();
+      deductTime(30, '💡 힌트 1 공개 · −30초');
+    }
 
-    /* 힌트2 */
+    /* 힌트2 복원 및 레이아웃 설정 */
     const h2 = document.getElementById('hint2Card');
     if (!d.hint2) {
       h2.style.display = 'none';
     } else {
       h2.style.display = '';
-      h2.classList.add('locked');
-      h2.style.borderLeftColor = '';
-      h2.onclick = unlockHint2;
-      document.getElementById('hint2Lock').style.display = 'flex';
-      document.getElementById('hint2Tag').style.display  = 'none';
-      document.getElementById('hint2Text').style.display = 'none';
+      if (openedHint2Set.has(val)) {
+        h2.classList.remove('locked');
+        h2.style.borderLeftColor = 'var(--gold)';
+        h2.onclick = null;
+        document.getElementById('hint2Lock').style.display = 'none';
+        document.getElementById('hint2Tag').style.display  = 'block';
+        document.getElementById('hint2Text').style.display = 'block';
+      } else {
+        h2.classList.add('locked');
+        h2.style.borderLeftColor = '';
+        h2.onclick = unlockHint2;
+        document.getElementById('hint2Lock').style.display = 'flex';
+        document.getElementById('hint2Tag').style.display  = 'none';
+        document.getElementById('hint2Text').style.display = 'none';
+      }
     }
 
-    /* 해답 */
+    /* 해답 복원 및 레이아웃 설정 */
     const ac = document.getElementById('answerCard');
     if (!d.answer) {
       ac.style.display = 'none';
     } else {
       ac.style.display  = '';
-      ac.style.cursor   = 'pointer';
-      ac.onclick        = unlockAnswer;
-      document.getElementById('answerLock').style.display = 'flex';
-      document.getElementById('answerTag').style.display  = 'none';
-      document.getElementById('answerText').style.display = 'none';
+      if (openedAnswerSet.has(val)) {
+        ac.onclick = null;
+        ac.style.cursor = 'default';
+        document.getElementById('answerLock').style.display = 'none';
+        document.getElementById('answerTag').style.display  = 'block';
+        document.getElementById('answerText').style.display = 'block';
+      } else {
+        ac.style.cursor   = 'pointer';
+        ac.onclick        = unlockAnswer;
+        document.getElementById('answerLock').style.display = 'flex';
+        document.getElementById('answerTag').style.display  = 'none';
+        document.getElementById('answerText').style.display = 'none';
+      }
     }
 
     hintSec.classList.add('visible');
@@ -389,11 +489,12 @@
 
   /* ── 힌트2 잠금해제 ── */
   function unlockHint2() {
-    if (hint2Unlocked) return;
-    hint2Unlocked = true;
+    if (!currentProblem || openedHint2Set.has(currentProblem)) return;
+    openedHint2Set.add(currentProblem);
     hintUsedCount++;
     updateCounters();
     deductTime(30, '💡 힌트 2 공개 · −30초');
+    
     const card = document.getElementById('hint2Card');
     card.classList.remove('locked');
     card.style.borderLeftColor = 'var(--gold)';
@@ -405,11 +506,12 @@
 
   /* ── 해답 잠금해제 ── */
   function unlockAnswer() {
-    if (answerUnlocked) return;
-    answerUnlocked = true;
+    if (!currentProblem || openedAnswerSet.has(currentProblem)) return;
+    openedAnswerSet.add(currentProblem);
     answerUsedCount++;
     updateCounters();
     deductTime(240, '🚨 해답 공개 · −4분');
+    
     const card = document.getElementById('answerCard');
     card.onclick      = null;
     card.style.cursor = 'default';
@@ -424,12 +526,11 @@
     document.getElementById('hintSection').classList.remove('visible');
     document.getElementById('errorCard').classList.remove('visible');
     document.getElementById('resetBtn').classList.remove('visible');
-    hint1Unlocked = hint2Unlocked = answerUnlocked = false;
     currentProblem = null;
     document.getElementById('problemInput').focus();
   }
 
-  /* ── 엔터키 ── */
+  /* ── 엔터키 지원 ── */
   document.getElementById('problemInput')
     .addEventListener('keydown', function(e) {
       if (e.key === 'Enter') searchHint();
