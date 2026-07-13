@@ -250,23 +250,33 @@
   let answerUsedCount = 0;
   let currentProblem  = null;
 
-  // 알림 중복 실행 방지를 위한 플래그 (시간 감소 패널티 등으로 순간 건너뜀 방지 포함)
+  // 알림 중복 실행 방지 플래그
   let played12m = false;
   let played6m  = false;
   let played3m  = false;
   let playedEnd = false;
 
-  // 중복 시간 차감 방지를 위한 히스토리 셋
+  // 중복 시간 차감 방지용 히스토리 셋
   const openedHint1Set  = new Set();
   const openedHint2Set  = new Set();
   const openedAnswerSet = new Set();
 
-  /* ── 오디오 시스템 (Web Audio API 내장 엔진) ── */
+  /* ── 사운드 엔진 (Web Audio API) ── */
   let audioCtx = null;
-  function playBeep(count) {
+  
+  // 브라우저 락 우회를 위해 START 클릭 시 안전하게 호출되는 이니셜라이저
+  function initAudio() {
     if (!audioCtx) {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  function playBeep(count, frequency = 880) {
+    if (!audioCtx) return; // 미호출 대비 예외안전조치
+    
     let current = 0;
     function trigger() {
       if (current >= count) return;
@@ -275,8 +285,7 @@
       let gain = audioCtx.createGain();
       
       osc.type = 'sine';
-      // 종료음(4번)은 경고 느낌을 위해 조금 더 낮고 묵직한 주파수(580Hz), 나머지는 880Hz 고음
-      osc.frequency.setValueAtTime(count === 4 ? 580 : 880, audioCtx.currentTime);
+      osc.frequency.setValueAtTime(frequency, audioCtx.currentTime);
       
       gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
@@ -288,9 +297,42 @@
       osc.stop(audioCtx.currentTime + 0.15);
       
       current++;
-      setTimeout(trigger, 250); // 0.25초 간격으로 연속 비프음 출력
+      setTimeout(trigger, 250);
     }
     trigger();
+  }
+
+  /* ── 실시간 시간 검사 룰 (패널티 스킵 연동형) ── */
+  function checkTimeTriggers() {
+    if (isOvertime) return;
+
+    // 12분 남음 (720초 이하) -> 도 (523.25Hz) 1번
+    if (totalSeconds <= 720 && !played12m) {
+      played12m = true;
+      playBeep(1, 523.25);
+      showToast("⏰ 12분 남았습니다! (1번 비프음)");
+    }
+    // 6분 남음 (360초 이하) -> 미 (659.25Hz) 2번
+    if (totalSeconds <= 360 && !played6m) {
+      played6m = true;
+      playBeep(2, 659.25);
+      showToast("⏰ 6분 남았습니다! (2번 비프음)");
+    }
+    // 3분 남음 (180초 이하) -> 솔 (783.99Hz) 3번
+    if (totalSeconds <= 180 && !played3m) {
+      played3m = true;
+      playBeep(3, 783.99);
+      showToast("🚨 시간 임박! 3분 남았습니다! (3번 비프음)");
+    }
+    // 종료 (0초 이하) -> 높은 도 (1046.50Hz) 4번 웅장하고 높은 알림
+    if (totalSeconds <= 0 && !playedEnd) {
+      totalSeconds = 0;
+      isOvertime = true;
+      playedEnd = true;
+      document.getElementById('timerDisplay').classList.add('overtime');
+      playBeep(4, 1046.50);
+      showToast("💥 시간 종료! 오버타임이 시작됩니다! (4번 비프음)");
+    }
   }
 
   /* ── 타이머 ── */
@@ -298,10 +340,8 @@
     if (gameStarted) return;
     gameStarted = true;
     
-    // 첫 클릭 시 오디오 컨텍스트 활성화 브라우저 락 해제
-    if (!audioCtx) {
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    }
+    // 유저 클릭 컨텍스트 내에서 오디오 락 강제 해제
+    initAudio();
 
     document.getElementById('startBtn').disabled    = true;
     document.getElementById('startBtn').textContent = 'RUNNING';
@@ -313,35 +353,7 @@
   function tickTimer() {
     if (!isOvertime) {
       totalSeconds--;
-      
-      // 시간 구간별 알림 조건 검사 (패널티 실시간 깎임 대응 처리)
-      if (totalSeconds <= 720 && !played12m) { // 12분 남음 (720초)
-        played12m = true;
-        playBeep(1);
-        showToast("⏰ 12분 남았습니다! (1번 비프음)");
-      }
-      if (totalSeconds <= 360 && !played6m) {  // 6분 남음 (360초)
-        played6m = true;
-        playBeep(2);
-        showToast("⏰ 6분 남았습니다! (2번 비프음)");
-      }
-      if (totalSeconds <= 180 && !played3m) {  // 3분 남음 (180초)
-        played3m = true;
-        playBeep(3);
-        showToast("🚨 시간 임박! 3분 남았습니다! (3번 비프음)");
-      }
-
-      if (totalSeconds <= 0) {
-        totalSeconds = 0;
-        isOvertime   = true;
-        document.getElementById('timerDisplay').classList.add('overtime');
-        
-        if (!playedEnd) {
-          playedEnd = true;
-          playBeep(4);
-          showToast("💥 시간 종료! 오버타임이 시작됩니다! (4번 비프음)");
-        }
-      }
+      checkTimeTriggers();
     } else {
       overtimeSeconds++;
     }
@@ -365,16 +377,8 @@
     if (!gameStarted) return;
     if (!isOvertime) {
       totalSeconds = Math.max(0, totalSeconds - sec);
-      // 차감으로 인해 0초가 되었을 때의 처리 순서 보장
-      if (totalSeconds === 0) {
-        isOvertime = true;
-        document.getElementById('timerDisplay').classList.add('overtime');
-        if (!playedEnd) {
-          playedEnd = true;
-          playBeep(4);
-          label += " & 💥 시간 종료!";
-        }
-      }
+      // 시간을 깎은 직후 트리거 조건을 즉각 검사하여 패널티 스킵 대응
+      checkTimeTriggers();
     } else {
       overtimeSeconds += sec;
     }
@@ -389,7 +393,7 @@
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
   }
 
   /* ── 카운터 ── */
@@ -402,7 +406,6 @@
 
   /* ── 검색 ── */
   function searchHint() {
-    // START 안 눌렀으면 검색 불가 차단
     if (!gameStarted) {
       showToast("⚠ 먼저 START 버튼을 눌러 게임을 시작해 주세요!");
       return;
@@ -431,7 +434,6 @@
     document.getElementById('hint2Text').textContent  = d.hint2  || '';
     document.getElementById('answerText').textContent = d.answer || '';
 
-    /* 힌트1 시스템: 첫 검색일 때만 패널티 부여 */
     if (!openedHint1Set.has(val)) {
       openedHint1Set.add(val);
       hintUsedCount++;
@@ -439,7 +441,6 @@
       deductTime(30, '💡 힌트 1 공개 · −30초');
     }
 
-    /* 힌트2 복원 및 레이아웃 설정 */
     const h2 = document.getElementById('hint2Card');
     if (!d.hint2) {
       h2.style.display = 'none';
@@ -462,7 +463,6 @@
       }
     }
 
-    /* 해답 복원 및 레이아웃 설정 */
     const ac = document.getElementById('answerCard');
     if (!d.answer) {
       ac.style.display = 'none';
@@ -487,7 +487,6 @@
     resetBtn.classList.add('visible');
   }
 
-  /* ── 힌트2 잠금해제 ── */
   function unlockHint2() {
     if (!currentProblem || openedHint2Set.has(currentProblem)) return;
     openedHint2Set.add(currentProblem);
@@ -504,7 +503,6 @@
     document.getElementById('hint2Text').style.display = 'block';
   }
 
-  /* ── 해답 잠금해제 ── */
   function unlockAnswer() {
     if (!currentProblem || openedAnswerSet.has(currentProblem)) return;
     openedAnswerSet.add(currentProblem);
@@ -520,7 +518,6 @@
     document.getElementById('answerText').style.display = 'block';
   }
 
-  /* ── 전체 리셋 ── */
   function resetAll() {
     document.getElementById('problemInput').value = '';
     document.getElementById('hintSection').classList.remove('visible');
@@ -530,7 +527,6 @@
     document.getElementById('problemInput').focus();
   }
 
-  /* ── 엔터키 지원 ── */
   document.getElementById('problemInput')
     .addEventListener('keydown', function(e) {
       if (e.key === 'Enter') searchHint();
