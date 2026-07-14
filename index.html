@@ -208,14 +208,14 @@
     </div>
     <div class="hint-card locked" id="hint2Card">
       <div class="lock-overlay" id="hint2Lock">
-        <span>🔒</span><span>HINT LEVEL 2 — 클릭하여 잠금 해제 (−30초)</span>
+        <span>🔒</span><span>HINT LEVEL 2 — 클릭하여 잠금 해제</span>
       </div>
       <div class="hint-tag" id="hint2Tag" style="display:none;">▸ HINT LEVEL 2</div>
       <div class="hint-text" id="hint2Text" style="display:none;"></div>
     </div>
     <div class="answer-card" id="answerCard">
       <div class="lock-overlay" id="answerLock">
-        <span>🚨</span><span>ANSWER — 클릭하여 해답 공개 (−4분)</span>
+        <span>🚨</span><span>ANSWER — 클릭하여 해답 공개</span>
       </div>
       <div class="answer-tag" id="answerTag" style="display:none;">▸ ANSWER</div>
       <div class="answer-text" id="answerText" style="display:none;"></div>
@@ -234,15 +234,16 @@
 </div>
 
 <script>
+  // 💡 수정된 문제 번호별 힌트 및 해답 셋 데이터베이스
   const HINTS = {
     1: { hint1: "A부터 Z까지 총 26개이다. A는 1에 해당하고 C는 3에 해당하고 Z는 26에 해당한다.", hint2: "각 알파벳에 해당하는 숫자를 모두 더하면 값이 나온다.", answer: "132" },
-    2: { hint1: "DNA의 염기들은 상보적으로 결합한다. DNA의 염기는 A, T, C, G가 있다.", hint2: "A는 T와 C는 G와 상보적으로 결합한다.", answer: null },
-    3: { hint1: "거울에 비춰보면 알파벳이 보일 것이다. 알파벳이 좌우 대칭 포개진 형태로 나온다.", hint2: "종이를 접으면 마지막 알파벳이 보일 것이다.", answer: "SUARE" },
-    4: { hint1: "맨 앞자리만 읽으면 단어가 완성된다. 그 단어는 각 지구 시스템의 상호작용을 나타낸다.[cite: 4]", hint2: "파도: 기권-수권 / 광합성: 생물권-기권 / 풍화침식: 기권-지권 / 오로라: 기권-외권 / 유성: 기권-외권[cite: 4]", answer: "위, 오른쪽, 왼쪽, 아래, 아래" },
+    2: { hint1: "DNA의 염기들은 상보적으로 결합한다. DNA의 염기는 A, T, C, G가 있다.", hint2: "A는 T와 C는 G와 상보적으로 결합한다.", answer: "5577" },
+    3: { hint1: "각 사건에서 경과 시간이 숫자로 표현되어 있다. 이걸 연결해보자.", hint2: "1시간은 60분이다.", answer: "5602" },
+    4: { hint1: "거울에 종이를 비춰보면 알파벳이 나온다. 각 알파벳은 좌우 대칭 포개진 형태로 나온다.", hint2: "마지막 알파벳은 종이를 접고 거울에 비춰보면 구할 수 있다.", answer: "SUARE" },
     5: { hint1: "편지에서 글자 크기가 다른 것이 있을 것이다.", hint2: "글자 크기 다른 것을 연결해보면 네 자리 숫자가 나온다.", answer: "4950" },
     6: { hint1: "자외선을 비춰보면 보일 것이다.", hint2: "사랑하는 나의 딸의 생일 8자리를 구하시오.", answer: "20100627" },
-    7: { hint1: "사진을 쭉 연결해보면 디지털 숫자 3개가 보인다.", hint2: null, answer: null },
-    8: { hint1: "열을 가하라.", hint2: null, answer: null }
+    7: { hint1: "사진 3장 속에 디지털 숫자 3개가 숨어있다.", hint2: null, answer: "965" },
+    8: { hint1: "열을 가하라. 그러면 치료제가 무엇인지 알 수 있다.", hint2: "헤어드라이기로 열을 가할 수 있다.", answer: null }
   };
 
   let totalSeconds    = 900; // 15분 = 900초
@@ -260,7 +261,7 @@
   let played3m  = false;
   let playedEnd = false;
 
-  // 중복 시간 차감 방지용 히스토리 셋
+  // 중복 사용 방지용 히스토리 셋
   const openedHint1Set  = new Set();
   const openedHint2Set  = new Set();
   const openedAnswerSet = new Set();
@@ -280,7 +281,6 @@
       adminWindow.focus();
       return;
     }
-    // 작은 새 창을 띄우고 기본 스타일 적용
     adminWindow = window.open("", "blacknote_admin", "width=400,height=300,top=100,left=100");
     adminWindow.document.write(`
       <html>
@@ -309,14 +309,12 @@
   }
 
   function updateAdminMonitor(logMessage = "") {
-    // 1. 개발자 도구 콘솔 모니터링 출력
     const timeStr = getTimeString();
     console.clear();
     console.log(`%c[BLACK NOTE 운영 툴] 현재 시간: ${timeStr}`, "color: #ffe600; font-size: 16px; font-weight: bold;");
     console.log(`* 힌트 사용량: ${hintUsedCount}회 | 해답 사용량: ${answerUsedCount}회`);
     if(logMessage) console.log(`* 최근 로그: %c${logMessage}`, "color: #ff4444;");
 
-    // 2. 팝업 창 동기화 업데이트
     if (adminWindow && !adminWindow.closed) {
       const tEl = adminWindow.document.getElementById('a_time');
       const sEl = adminWindow.document.getElementById('a_status');
@@ -347,12 +345,11 @@
       return m + ':' + s;
     } else {
       const m = String(Math.floor(overtimeSeconds / 60)).padStart(2, '0');
-      const s = String(totalSeconds % 60).padStart(2, '0');
+      const s = String(overtimeSeconds % 60).padStart(2, '0');
       return '+' + m + ':' + s;
     }
   }
 
-  /* ── 실시간 시간 검사 룰 (소리 대신 상태로그 대체 가능) ── */
   function checkTimeTriggers() {
     if (isOvertime) return;
 
@@ -381,7 +378,6 @@
     }
   }
 
-  /* ── 타이머 ── */
   function startGame() {
     if (gameStarted) return;
     gameStarted = true;
@@ -402,7 +398,7 @@
       overtimeSeconds++;
     }
     renderTimer();
-    updateAdminMonitor(); // 1초마다 운영자 화면 갱신
+    updateAdminMonitor();
   }
 
   function renderTimer() {
@@ -412,18 +408,10 @@
 
   function deductTime(sec, label) {
     if (!gameStarted) return;
-    if (!isOvertime) {
-      totalSeconds = Math.max(0, totalSeconds - sec);
-      checkTimeTriggers();
-    } else {
-      overtimeSeconds += sec;
-    }
-    renderTimer();
     showToast(label);
-    updateAdminMonitor(`시간 차감 발생: ${label}`);
+    updateAdminMonitor(`상태 기록: ${label}`);
   }
 
-  /* ── 토스트 ── */
   let toastTimer = null;
   function showToast(msg) {
     const t = document.getElementById('toast');
@@ -433,15 +421,14 @@
     toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
   }
 
-  /* ── 카운터 ── */
   function updateCounters() {
     document.getElementById('hintUsed').textContent   = hintUsedCount;
     document.getElementById('answerUsed').textContent = answerUsedCount;
-    document.getElementById('hintCounter').classList.toggle('over',   hintUsedCount > 5);
+    
+    document.getElementById('hintCounter').classList.toggle('over',   hintUsedCount >= 4);
     document.getElementById('answerCounter').classList.toggle('over', answerUsedCount >= 1);
   }
 
-  /* ── 검색 ── */
   function searchHint() {
     if (!gameStarted) {
       showToast("⚠ 먼저 START 버튼을 눌러 게임을 시작해 주세요!");
@@ -475,7 +462,7 @@
       openedHint1Set.add(val);
       hintUsedCount++;
       updateCounters();
-      deductTime(30, `💡 ${val}번 힌트 1 공개 · −30초`);
+      deductTime(0, `💡 ${val}번 힌트 1 공개`);
     }
 
     const h2 = document.getElementById('hint2Card');
@@ -529,7 +516,7 @@
     openedHint2Set.add(currentProblem);
     hintUsedCount++;
     updateCounters();
-    deductTime(30, `💡 ${currentProblem}번 힌트 2 공개 · −30초`);
+    deductTime(0, `💡 ${currentProblem}번 힌트 2 공개`);
     
     const card = document.getElementById('hint2Card');
     card.classList.remove('locked');
@@ -545,7 +532,7 @@
     openedAnswerSet.add(currentProblem);
     answerUsedCount++;
     updateCounters();
-    deductTime(240, `🚨 ${currentProblem}번 해답 공개 · −4분`);
+    deductTime(0, `🚨 ${currentProblem}번 해답 공개`);
     
     const card = document.getElementById('answerCard');
     card.onclick      = null;
